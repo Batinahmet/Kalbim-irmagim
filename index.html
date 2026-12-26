@@ -17,7 +17,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor
 #etiket{box-sizing:border-box;height:30px;padding:0 13px 0 23px;border:1px solid #e9dbe0;background:#170810;color:#ffd6e8;font:14px/28px var(--mono);white-space:nowrap}
 #etiket::before{content:"";position:absolute;left:6px;top:11px;width:5px;height:5px;border:1px solid #e9dbe0;border-radius:50%}
 .alt{position:absolute;left:0;right:0;bottom:0;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));text-align:center;pointer-events:none}
-#yazi{min-height:4.5em;font-size:15px;line-height:1.5;margin:0 0 10px}
+#yazi{min-height:1.5em;font-size:15px;line-height:1.5;margin:0 0 10px}
 .renk{display:flex;gap:14px;justify-content:center}
 .renk button{pointer-events:auto;width:28px;height:28px;border-radius:50%;border:2px solid #0b0207;outline:1px solid #6b4a58;cursor:pointer}
 .renk button[aria-pressed=true]{outline:2px solid var(--fg)}
@@ -44,7 +44,8 @@ button:focus-visible{outline:3px solid #fff}
 <script>
 // Burayı kendine göre değiştir
 const HARFLER="seniseviyorum", ETIKET="Senin için Irmağım",
-MESAJ=["Gerçek çiçekler solar.","Sincabım, en güzel çiçek sensin.","Sonsuza kadar senin."];
+MESAJ=["Sincabım, en güzel çiçek sensin."],
+TOPLANMA=8 /* harflerin toplanma süresi, saniye */;
 
 // her renk: [taç yaprak tonları, borazan tonları]
 const TEMA={sari:[["#8a5a00","#e8ac0c","#ffd02e","#ffe98a"],["#7a2c00","#e86a08","#ff8f1f","#ffc05a"]],beyaz:[["#8d8468","#d8d0bc","#f1ecdf","#fffdf4"],["#8a4a00","#f0a010","#ffc21f","#ffe27a"]],pembe:[["#8d7a70","#e0cfc0","#f7e9da","#fff8ee"],["#8c2f3c","#ee6f7c","#ff94a0","#ffc4c8"]]};
@@ -117,6 +118,8 @@ const N=P.length,HARF=[...new Set(HARFLER)],KOVA=200;
 const gl=c.getContext("webgl",{alpha:true,antialias:false,depth:false,powerPreference:"high-performance"});
 const x=gl?null:c.getContext("2d");
 let W,H,DPR,olcek,etW,tema="sari",atlas,U,kalite=Math.min(devicePixelRatio||1,gl?2:1);
+// her harf ekranın dışında bir yerden yola çıkar: [yön, gecikme]
+P.forEach(p=>{p.yon=Math.random()*6.283;p.gec=.32*Math.max(0,Math.min(1,(p.y+200)/440))+Math.random()*.26});
 const sira=new Uint16Array(N),kovaNo=new Uint8Array(N),say=new Uint32Array(KOVA+1);
 
 // bütün harf+renk kareleri tek resimde (16x16 hücre)
@@ -136,19 +139,21 @@ function atlasYap(){
 function glKur(){
   const pr=gl.createProgram();
   const ekleS=(tip,kod)=>{const s=gl.createShader(tip);gl.shaderSource(s,kod);gl.compileShader(s);gl.attachShader(pr,s)};
-  ekleS(gl.VERTEX_SHADER,`attribute vec4 a;attribute vec2 h;uniform vec4 r;uniform vec4 e;uniform vec3 m;varying vec2 vh;varying float va;
+  ekleS(gl.VERTEX_SHADER,`attribute vec4 a;attribute vec2 h;attribute vec2 q;uniform vec4 r;uniform vec4 e;uniform vec3 m;varying vec2 vh;varying float va;
 void main(){float rx=a.x*r.x+a.z*r.y,rz=a.z*r.x-a.x*r.y,ry=a.y*r.z-rz*r.w,d=rz*r.z+a.y*r.w,k=900./(900.-d)*e.z;
 gl_Position=vec4((m.x+rx*k)/e.x*2.-1.,1.-(m.y-ry*k)/e.y*2.,0.,1.);
-if((a.y+240.)/480.>m.z*1.15&&m.z<1.)gl_Position=vec4(2.,2.,2.,1.);
+float f=clamp((m.z-q.y)/.42,0.,1.);f=f*f*(3.-2.*f);float yn=q.x+(1.-f)*.9;
+gl_Position.xy=mix(vec2(cos(yn),sin(yn))*1.65,gl_Position.xy,f);
 gl_PointSize=a.w*k*1.75*e.w;vh=h;va=clamp(.78+d/400.,.35,1.);}`);
   ekleS(gl.FRAGMENT_SHADER,`precision mediump float;uniform sampler2D s;varying vec2 vh;varying float va;
 void main(){gl_FragColor=texture2D(s,(vh+gl_PointCoord)/16.)*va;}`);
-  gl.bindAttribLocation(pr,0,"a");gl.bindAttribLocation(pr,1,"h");gl.linkProgram(pr);gl.useProgram(pr);
+  gl.bindAttribLocation(pr,0,"a");gl.bindAttribLocation(pr,1,"h");gl.bindAttribLocation(pr,2,"q");gl.linkProgram(pr);gl.useProgram(pr);
   U={r:gl.getUniformLocation(pr,"r"),e:gl.getUniformLocation(pr,"e"),m:gl.getUniformLocation(pr,"m")};
-  const v=new Float32Array(N*6);P.forEach((p,i)=>v.set([p.x,p.y,p.z,p.s,...hucre(p)],i*6));
+  const v=new Float32Array(N*8);P.forEach((p,i)=>v.set([p.x,p.y,p.z,p.s,...hucre(p),p.yon,p.gec],i*8));
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,24,0);
-  gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,24,16);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,32,0);
+  gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,2,gl.FLOAT,false,32,16);
+  gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,2,gl.FLOAT,false,32,24);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,sira.byteLength,gl.DYNAMIC_DRAW);
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
@@ -196,24 +201,25 @@ function ciz(ms){
   for(let i=0;i<N;i++){const p=P[i],d=(p.z*cy-p.x*sy)*cp+p.y*sp,k=Math.max(0,Math.min(KOVA-1,((d+320)/3.2)|0));kovaNo[i]=k;say[k+1]++;}
   for(let k=0;k<KOVA;k++)say[k+1]+=say[k];
   for(let i=0;i<N;i++)sira[say[kovaNo[i]]++]=i;
-  const gelis=az?1:Math.min(1,t/2.5);
+  const gelis=az?1:Math.min(1,t/TOPLANMA);
   if(gl){
     gl.clear(gl.COLOR_BUFFER_BIT);gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,sira);
     gl.uniform4f(U.r,cy,sy,cp,sp);gl.uniform4f(U.e,W,H,olcek,DPR);gl.uniform3f(U.m,mx,my,gelis);
     gl.drawElements(gl.POINTS,N,gl.UNSIGNED_SHORT,0);
   }else{ // WebGL yoksa yedek
     x.setTransform(DPR,0,0,DPR,0,0);x.clearRect(0,0,W,H);
-    for(let j=0;j<N;j++){const p=P[sira[j]];if(gelis<1&&(p.y+240)/480>gelis*1.15)continue;
+    for(let j=0;j<N;j++){const p=P[sira[j]];let f=Math.max(0,Math.min(1,(gelis-p.gec)/.42));if(!f)continue;f=f*f*(3-2*f);const yn=p.yon+(1-f)*.9;
       const rz=p.z*cy-p.x*sy,d=rz*cp+p.y*sp,k=900/(900-d)*olcek,s=p.s*k*1.75,[a,b]=hucre(p);
       x.globalAlpha=Math.max(.35,Math.min(1,.78+d/400));
-      x.drawImage(atlas,a*64,b*64,64,64,mx+(p.x*cy+p.z*sy)*k-s/2,my-(p.y*cp-rz*sp)*k-s/2,s,s);}
+      x.drawImage(atlas,a*64,b*64,64,64,(mx+(p.x*cy+p.z*sy)*k)*f+(1-f)*W*(.5+Math.cos(yn)*.825)-s/2,(my-(p.y*cp-rz*sp)*k)*f+(1-f)*H*(.5-Math.sin(yn)*.825)-s/2,s,s);}
   }
-  // etiket
+  // etiket buket toplanınca belirir
+  ip.style.opacity=etiket.style.opacity=Math.max(0,Math.min(1,(gelis-.88)/.12));
   const rz=45*cy-8*sy,d=rz*cp-98*sp,k=900/(900-d)*olcek,px=mx+(8*cy+45*sy)*k,py=my-(-98*cp-rz*sp)*k,sal=az?0:Math.sin(t*1.6)*.06;
   const ex=Math.min(px+4*olcek,W-etW+2*olcek),dx=ex-px,dy=72*olcek; // etiket ekrandan taşmasın
   ip.style.transform=`translate(${px}px,${py}px) rotate(${-Math.atan2(dx,dy)}rad) scaleY(${Math.hypot(dx,dy)/100})`;
   etiket.style.transform=`translate(${ex}px,${py+72*olcek}px) rotate(${.14+sal}rad) scale(${olcek}) translate(-10px,-15px)`;
-  const n=az?tumu.length:Math.min(tumu.length,Math.max(0,Math.floor((t-2)*14)));
+  const n=az?tumu.length:Math.min(tumu.length,Math.max(0,Math.floor((t-TOPLANMA)*14)));
   if(n!==nEski)yazi.textContent=tumu.slice(0,nEski=n);
 }
 // önce soru, sonra çiçek
